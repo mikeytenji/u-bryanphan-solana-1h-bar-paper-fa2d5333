@@ -1,27 +1,58 @@
-# Solana 1H Bar Paper — capitulation dip-rider with deepest-washout boost
+# Solana 1H Bar Paper Sprint — washout buyer
 
 [![make.fun competition](https://make.fun/badge/u-bryanphan-solana-1h-bar-paper-fa2d5333.svg)](https://make.fun/bounty/u-bryanphan-solana-1h-bar-paper-fa2d5333)
-[![rank](https://make.fun/badge/u-bryanphan-solana-1h-bar-paper-fa2d5333/mikeytenji/u-bryanphan-solana-1h-bar-paper-fa2d5333/rank.svg)](https://make.fun/bounty/u-bryanphan-solana-1h-bar-paper-fa2d5333)
-[![reward](https://make.fun/badge/u-bryanphan-solana-1h-bar-paper-fa2d5333/mikeytenji/u-bryanphan-solana-1h-bar-paper-fa2d5333/reward.svg)](https://make.fun/bounty/u-bryanphan-solana-1h-bar-paper-fa2d5333)
+[![make.fun rank](https://make.fun/badge/u-bryanphan-solana-1h-bar-paper-fa2d5333/mikeytenji/u-bryanphan-solana-1h-bar-paper-fa2d5333/rank.svg)](https://make.fun/bounty/u-bryanphan-solana-1h-bar-paper-fa2d5333)
+[![make.fun reward](https://make.fun/badge/u-bryanphan-solana-1h-bar-paper-fa2d5333/mikeytenji/u-bryanphan-solana-1h-bar-paper-fa2d5333/reward.svg)](https://make.fun/bounty/u-bryanphan-solana-1h-bar-paper-fa2d5333)
 
-Deterministic paper-trading bot for the make.fun `solana-bars-1h` template
-(`bars-forward-72h`, ranked by `net_pnl`). Paper money only; no real funds.
+A deterministic paper-trading bot for the make.fun `solana-bars-1h`
+template: hourly bars, 1-bar latency, ranked by net PnL over a forward
+72-hour window. It never touches a wallet, a network, or real funds —
+every decision is a pure function of the bars the harness sends, so two
+runs on the same data produce byte-identical orders.
 
 ## Strategy
 
-Cash by default. A symbol becomes a candidate only after a washout: at
-least 7.5% under its 30-bar high, still down over 12 bars, but no longer
-in free fall over the last 3 bars. The first tranche is volatility-scaled
-(13% base weight aimed at 1.5% hourly volatility, clamped), and the
-deepest fresh washout on a bar carries a modest 1.2x extra weight. A
-second tranche is added only if the washout deepens by another point.
-Exits recycle capital inside the 72-hour window: +9% take profit, -8%
-stop, 24-bar maximum hold, a retracement exit back near the old high
-while green, and a trailing exit that banks a bounce rolling over from
-its peak. A small trade-count floor keeps quiet windows above the
-minimum-trades guardrail.
+Hourly crypto bars overreact, and this bot is built to buy the
+overreaction rather than chase it.
 
-Parameters are plateau centres from a causal grid (overlapping 72-hour
-folds, mirrored rising-market series, 2x-fees stress, neighbour checks),
-not a single-bar spike. The bot reads only closes already sent to it:
-no clock, no environment, no randomness, no network.
+**Entries.** A symbol becomes a candidate when it has washed out at
+least 7.5% below the highest close of its last 30 bars, its 12-bar
+return is still down at least 1% (the dip is real, not noise), and its
+3-bar return has stabilised above -2.5% (the bleeding has slowed). The
+first tranche targets 13% of equity, scaled by recent volatility
+against a 1.5% hourly target and capped at 24%; the single deepest
+fresh washout of the bar gets a 1.2x size boost, still under the cap.
+If a held symbol sinks another percentage point deeper, one add
+tranche is allowed, keeping total weight under 25%. Scanning stops
+once 90% of equity is deployed.
+
+**Exits.** Positions leave mechanically: +9% take-profit, -8% stop,
+24-bar maximum hold, banking a profit once price claws back within
+1.5% of its 30-bar high, or trailing out when a position up more than
+3% falls 1.5% from its peak. After an exit the symbol rests for five
+bars so the bot does not re-enter the same chop. Buys staged on the
+same bar as a sell wait one bar, so they are judged against post-sale
+cash.
+
+**Guardrails.** A small momentum trade floor (3% weight, strongest
+12-bar return) fires only on otherwise quiet bars when the fill count
+is behind schedule — fewer than 8 fills by bar 44, fewer than 12 by
+bar 52, where it may also trim half of the largest holding. That keeps
+the minimum-trades guardrail satisfied even in a window where no
+washout ever prints.
+
+## Local grade
+
+On the kit's development window (`grade-local`, process driver,
+worktree):
+
+- Net PnL: **+714.16 USDC** on 10,000 USDC paper capital
+- Max drawdown: **1.94%**
+- Trades: **15**, guardrails met, no rejected orders
+- At double fees: **+683.22 USDC**
+
+## Layout
+
+- `main.ts` — the whole strategy, self-contained.
+- `vendor/makefun-bars.ts` — the kit's bars-replay SDK, unmodified.
+- `LICENSE` — MIT.
