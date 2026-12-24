@@ -21,28 +21,30 @@ import type { BarsState, OrderInput } from './vendor/makefun-bars.ts';
 // --- tuning constants (fractions, not percents) ---------------------------
 const DIP = -0.075; // drawdown from the 30-bar high that counts as washed out
 const TREND_12 = -0.01; // 12-bar return must still be at most this
-const BLEED_3 = -0.025; // 3-bar return must have stabilised above this
-const BASE_WEIGHT = 0.13; // first-tranche weight before volatility scaling
-const VOL_TARGET = 0.015; // hourly log-return stdev we size against
+const BLEED_3 = -0.03; // 3-bar return must have stabilised above this
+const BASE_WEIGHT = 0.11; // first-tranche weight before volatility scaling
+const VOL_TARGET = 0.018; // hourly log-return stdev we size against
 const VOL_SCALE_MIN = 0.5;
 const VOL_SCALE_MAX = 1.8;
 const FIRST_CAP = 0.24; // first tranche never exceeds this weight
 const DEEPEST_BOOST = 1.2; // extra size for the single deepest fresh dip
-const ADD_STEP = 0.01; // second tranche needs this much more drawdown
+const ADD_STEP = 0.0175; // second tranche needs this much more drawdown
+const ADD_SCALE = 1.3; // the deeper add is sized above the base weight
 const ADD_CAP = 0.25; // adds stop once current weight reaches FIRST_CAP
+const MAX_NEW_BUYS = 3; // at most this many buys staged per bar, deepest first
 const MAX_TRANCHES = 2;
 const EXPOSURE_CAP = 0.9; // stop scanning once this much equity is deployed
 const TAKE_PROFIT = 0.09;
 const STOP_LOSS = -0.08;
 const RETRACE_BAND = -0.015; // profitable and back within this of the high: bank it
 const TRAIL_ARM = 0.03; // trailing exit only arms above this gain
-const TRAIL_DROP = -0.015; // ...and fires on this fall from the peak
+const TRAIL_DROP = -0.0125; // ...and fires on this fall from the peak
 const MAX_HOLD_BARS = 24;
 const COOLDOWN_BARS = 5;
 const SLIPPAGE_BPS = 120;
 const CASH_KEEP = 0.995; // never commit the last half percent of cash
 const DUST_USDC = 5; // buys smaller than this are not worth the fee
-const FLOOR_WEIGHT = 0.03; // momentum trade-floor size
+const FLOOR_WEIGHT = 0.02; // momentum trade-floor size
 const FLOOR_EARLY_BAR = 44; // by here we want at least 8 fills
 const FLOOR_EARLY_FILLS = 8;
 const FLOOR_LATE_BAR = 52; // by here we want at least 12 fills
@@ -287,7 +289,7 @@ await runBars({
         if (r.drawdown <= deeper && current < FIRST_CAP) {
           candidates.push({
             symbol,
-            weight: Math.min(BASE_WEIGHT, ADD_CAP - current),
+            weight: Math.min(BASE_WEIGHT * ADD_SCALE, ADD_CAP - current),
             fresh: false,
             drawdown: r.drawdown,
           });
@@ -304,9 +306,11 @@ await runBars({
       deepest.weight = Math.min(deepest.weight * DEEPEST_BOOST, FIRST_CAP);
     }
 
+    // Concentration beats spraying: only the deepest few buys go out.
+    candidates.sort((a, b) => a.drawdown - b.drawdown);
     const staged: StagedBuy[] = [];
     let deployed = investedShare(state);
-    for (const c of candidates) {
+    for (const c of candidates.slice(0, MAX_NEW_BUYS)) {
       if (deployed >= EXPOSURE_CAP) break;
       staged.push(stageBuy(state, c.symbol, c.weight, seq));
       deployed += c.weight;
